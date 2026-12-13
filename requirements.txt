@@ -1,0 +1,12 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4
+openai>=1.30
+# Optional but recommended: true semantic embeddings (downloads a ~90 MB model once).
+# Without it the app falls back to TF-IDF vectors.
+sentence-transformers>=2.7
+# Tests
+pytest>=8.0
+httpx>=0.27
