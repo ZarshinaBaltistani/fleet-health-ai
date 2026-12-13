@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Health AI</title>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js"></script>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --ink: #14213d; --muted: #5c677d;
+    --line: #e3e7ee; --accent: #1d4ed8;
+    --ok: #15803d; --warn: #b45309; --crit: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: #0b1f3a; color: #fff; padding: 14px 28px; display: flex; align-items: baseline; gap: 16px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header span { color: #b8c4d6; font-size: 13px; }
+  main { padding: 20px 28px; display: grid; gap: 16px; max-width: 1400px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .kpi .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
+  .row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tbody tr.sel { background: #eef3fb; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .healthy { background: #dcfce7; color: var(--ok); }
+  .warning { background: #fef3c7; color: var(--warn); }
+  .critical { background: #fee2e2; color: var(--crit); }
+  .scroll { max-height: 380px; overflow-y: auto; }
+  .filters button, .btn { border: 1px solid var(--line); background: #fff; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-right: 6px; }
+  .filters button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .report { white-space: pre-wrap; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 13px; line-height: 1.5; }
+  .muted { color: var(--muted); font-size: 12px; }
+  input[type=text] { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  .hit { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .hit b { color: var(--accent); }
+  .chips span { display: inline-block; background: #eef3fb; border-radius: 12px; padding: 3px 10px; margin: 0 6px 6px 0; font-size: 12px; }
+  @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, 1fr); } .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+const api = async (path, opts) => {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+};
+
+function ChartBox({ config, height = 220 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const chart = new Chart(ref.current, config);
+    return () => chart.destroy();
+  }, [JSON.stringify(config.data)]);
+  return <div style={{ height }}><canvas ref={ref} /></div>;
+}
+
+function Kpis({ k }) {
+  const items = [
+    ["Engines monitored", k.total_engines],
+    ["Fleet healthy", `${k.fleet_health_pct}%`],
+    ["Critical engines", k.critical, "var(--crit)"],
+    ["Avg remaining life", `${k.avg_rul} cyc`],
+    ["Anomalies (last 20 cyc)", k.anomalies_recent, "var(--warn)"],
+  ];
+  return (
+    <section className="kpis">
+      {items.map(([label, value, color]) => (
+        <div className="card kpi" key={label}>
+          <div className="label">{label}</div>
+          <div className="value" style={{ color }}>{value}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function RulChart({ dist }) {
+  const config = {
+    type: "bar",
+    data: {
+      labels: dist.map(d => `${d.bucket}-${d.bucket + 24}`),
+      datasets: [{ data: dist.map(d => d.engines), label: "Engines",
+        backgroundColor: dist.map(d => d.bucket < 25 ? "#b91c1c" : d.bucket < 50 ? "#d97706" : "#1d4ed8") }],
+    },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { title: { display: true, text: "Predicted remaining life (cycles)" } },
+                y: { title: { display: true, text: "Engines" }, ticks: { precision: 0 } } } },
+  };
+  return <ChartBox config={config} />;
+}
+
+function EngineTable({ engines, selected, onSelect }) {
+  const [filter, setFilter] = useState("all");
+  const shown = filter === "all" ? engines : engines.filter(e => e.status === filter);
+  return (
+    <div className="card">
+      <h2>Engines by predicted remaining life</h2>
+      <div className="filters" style={{ marginBottom: 10 }}>
+        {["all", "critical", "warning", "healthy"].map(f => (
+          <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f}</button>
+        ))}
+      </div>
+      <div className="scroll">
+        <table>
+          <thead><tr><th>Engine</th><th>Status</th><th>Remaining life</th><th>Cycles flown</th><th>Recent anomalies</th></tr></thead>
+          <tbody>
+            {shown.map(e => (
+              <tr key={e.unit} className={selected === e.unit ? "sel" : ""} onClick={() => onSelect(e.unit)}>
+                <td>#{e.unit}</td>
+                <td><span className={`badge ${e.status}`}>{e.status}</span></td>
+                <td>{e.predicted_rul} cycles</td>
+                <td>{e.last_cycle}</td>
+                <td>{e.anomalies_recent}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function EngineDetail({ unit }) {
+  const [d, setD] = useState(null);
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => { setReport(null); api(`/api/engines/${unit}`).then(setD); }, [unit]);
+  if (!d) return <div className="card">Loading engine #{unit}…</div>;
+
+  const sensor = d.drifting_sensors[0]?.sensor || "s2";
+  const name = d.drifting_sensors[0]?.name || sensor;
+  const config = {
+    type: "line",
+    data: {
+      labels: d.readings.map(r => r.cycle),
+      datasets: [
+        { label: name, data: d.readings.map(r => r[sensor]), borderColor: "#1d4ed8", pointRadius: 0, borderWidth: 1.5 },
+        { label: "Anomaly", data: d.readings.map(r => r.is_anomaly ? r[sensor] : null),
+          showLine: false, pointRadius: 4, pointBackgroundColor: "#b91c1c", borderColor: "#b91c1c" },
+      ],
+    },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { title: { display: true, text: "Flight cycle" }, ticks: { maxTicksLimit: 10 } } } },
+  };
+
+  const genReport = async () => {
+    setLoading(true);
+    try { setReport(await api(`/api/engines/${unit}/report`)); } finally { setLoading(false); }
+  };
+
+  return (
+    <div className="card">
+      <h2>Engine #{unit} <span className={`badge ${d.status}`}>{d.status}</span>
+        <span className="muted"> · {d.predicted_rul} cycles left · {d.anomalies_recent} recent anomalies</span></h2>
+      <div className="muted" style={{ marginBottom: 6 }}>Sensor drifting most: {name} (anomalies in red)</div>
+      <ChartBox config={config} height={200} />
+      <div className="chips" style={{ marginTop: 10 }}>
+        {d.drifting_sensors.map(s => <span key={s.sensor}>{s.name}: {s.change_pct > 0 ? "+" : ""}{s.change_pct}%</span>)}
+      </div>
+      <div style={{ margin: "10px 0" }}>
+        <button className="btn primary" onClick={genReport} disabled={loading}>
+          {loading ? "Writing report…" : "Generate AI health report"}</button>
+      </div>
+      {report && <div className="report">{report.text}<div className="muted">Generated by {report.generated_by}</div></div>}
+      <h2 style={{ marginTop: 14 }}>Maintenance log</h2>
+      {d.logs.map(l => <div className="hit" key={l.log_id}><b>[log {l.log_id}]</b> {l.log_date}, cycle {l.cycle}: {l.text}</div>)}
+    </div>
+  );
+}
+
+function AskPanel() {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const ask = async (e) => {
+    e.preventDefault();
+    if (q.trim().length < 3) return;
+    setBusy(true);
+    try {
+      setRes(await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+                                     body: JSON.stringify({ question: q }) }));
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <h2>Ask the maintenance logs</h2>
+      <form onSubmit={ask}>
+        <input type="text" value={q} onChange={e => setQ(e.target.value)}
+               placeholder="e.g. Which engines show compressor problems?" />
+      </form>
+      <div className="muted" style={{ marginTop: 6 }}>Semantic search (embeddings + vector index), then an answer grounded in the retrieved logs.</div>
+      {busy && <p className="muted">Searching…</p>}
+      {res && <>
+        <div className="report" style={{ marginTop: 10 }}>{res.text}<div className="muted">Generated by {res.generated_by}</div></div>
+        {res.sources.map(h => <div className="hit" key={h.log_id}><b>[log {h.log_id}]</b> engine {h.unit}: {h.text} <span className="muted">score {h.score}</span></div>)}
+      </>}
+    </div>
+  );
+}
+
+function FleetReport() {
+  const [r, setR] = useState(null);
+  return (
+    <div className="card">
+      <h2>Automated fleet report</h2>
+      <button className="btn primary" onClick={() => api("/api/report/fleet").then(setR)}>Generate fleet summary</button>
+      <a className="btn" href="/api/report/fleet.md" download="fleet-report.md">Download .md</a>
+      {r && <div className="report" style={{ marginTop: 10 }}>{r.text}<div className="muted">Generated by {r.generated_by}</div></div>}
+    </div>
+  );
+}
+
+function App() {
+  const [k, setK] = useState(null);
+  const [engines, setEngines] = useState([]);
+  const [meta, setMeta] = useState(null);
+  const [sel, setSel] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    Promise.all([api("/api/kpis"), api("/api/engines"), api("/api/meta")])
+      .then(([k, e, m]) => { setK(k); setEngines(e); setMeta(m); setSel(e[0]?.unit); })
+      .catch(e => setErr(String(e)));
+  }, []);
+  if (err) return <main><div className="card">Could not reach the API: {err}</div></main>;
+  if (!k) return <main><div className="card">Loading fleet…</div></main>;
+  return (
+    <>
+      <header>
+        <h1>Fleet Health AI</h1>
+        <span>Data: {meta.data_source} · Embeddings: {meta.embeddings} · LLM: {meta.llm_enabled ? "on" : "rule-based fallback"}
+          {meta.model_metrics.rmse_cycles != null && <> · RUL model RMSE {meta.model_metrics.rmse_cycles} cycles</>}</span>
+      </header>
+      <main>
+        <Kpis k={k} />
+        <div className="row">
+          <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
+            <div className="card"><h2>Remaining life across the fleet</h2><RulChart dist={k.rul_distribution} /></div>
+            <EngineTable engines={engines} selected={sel} onSelect={setSel} />
+          </div>
+          {sel && <EngineDetail unit={sel} />}
+        </div>
+        <div className="row">
+          <AskPanel />
+          <FleetReport />
+        </div>
+      </main>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
