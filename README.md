@@ -8,7 +8,7 @@ search maintenance logs in plain English.
 **Stack:** Python · FastAPI · React · SQL (SQLite) · Scikit-learn · LLMs
 (OpenAI-compatible / Ollama) · sentence embeddings · vector search · pytest
 
-![Dashboard](docs/dashboard.png)
+![Dashboard](dashboard.png)
 
 ## What it does
 
