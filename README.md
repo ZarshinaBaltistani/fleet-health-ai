@@ -134,6 +134,5 @@ tests/
 
 ## Author
 
-**Zarshina Baltistani**, MS Data Science, NUST ·
-[GitHub](https://github.com/ZarshinaBaltistani) ·
-[LinkedIn](https://linkedin.com/in/zarshina-baltistani)
+**Zarshina Baltistani**
+
