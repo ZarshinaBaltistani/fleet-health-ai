@@ -36,7 +36,7 @@ React dashboard ◄── FastAPI REST API ◄───────────�
 
 ## Run on Google Colab (easiest, no installation)
 
-The notebook [`Fleet_Health_AI_Colab.ipynb`](Fleet_Health_AI_Colab.ipynb) builds and runs the
+The notebook [`Fleet_Health_AI.ipynb`](Fleet_Health_AI.ipynb) builds and runs the
 whole project in Colab, using the real NASA data downloaded through the Kaggle API.
 
 1. On Kaggle, open **Settings → API Tokens → Generate New Token** and copy the token
